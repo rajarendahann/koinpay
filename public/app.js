@@ -408,7 +408,7 @@ async function loadPrivy(appId) {
   if (privyCtx) return privyCtx;
   const mod = await import('https://esm.sh/@privy-io/js-sdk-core');
   const Privy = mod.default || mod.Privy;
-  const privy = new Privy({ appId });
+  const privy = new Privy({ appId, storage: new mod.LocalStorage() }); // SDK browser butuh storage eksplisit
   const frame = document.createElement('iframe');
   frame.src = await privy.embeddedWallet.getURL();
   frame.allow = 'publickey-credentials-get *; clipboard-write';
