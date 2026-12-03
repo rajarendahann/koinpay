@@ -8,11 +8,15 @@ const CG_API = 'https://pro-api.coingecko.com/api/v3';
 const CG_KEY = 'CG-rmYmbqvSjAGFaXbLzhwNcbzz';
 const DEFAULT_RPC = 'https://api.mainnet-beta.solana.com';
 
-const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const NETS = {
+  devnet:  { rpc: 'https://api.devnet.solana.com',      usdc: '4zMMC9sah5RtxfhYUbqtu4khbEfGoYqG4mGZLndQPRr', label: 'Devnet (testnet — transaksi nyata, tanpa dana asli)' },
+  mainnet: { rpc: 'https://api.mainnet-beta.solana.com', usdc: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', label: 'Mainnet-beta (transaksi asli)' },
+};
+const netOf = cfg => NETS[(cfg && cfg.network) || 'devnet'];
 
 const KNOWN_TOKENS = {
   SOL:  { label: 'SOL — Solana',                coin: 'solana',    mint: null },
-  USDC: { label: 'USDC — USD Coin',             coin: 'usd-coin',  mint: USDC_MINT },
+  USDC: { label: 'USDC — USD Coin',             coin: 'usd-coin',  mint: 'DYNAMIC_USDC' },
   USDT: { label: 'USDT — Tether USD (SPL)',     coin: 'tether',    mint: 'Es9vMFrzaCERmKfrFQ3EaP3aw8FMbNt4xdKqZvwFiKS' },
   JUP:  { label: 'JUP — Jupiter',               coin: 'jupiter-exchange-solana', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
   BONK: { label: 'BONK — Bonk',                 coin: 'bonk',      mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263' },
@@ -72,6 +76,23 @@ function renderHome() {
       <a class="btn secondary" href="#/checkout">Coba Checkout Pelanggan</a>
     </div>
   </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>🧪 Quickstart Juri — uji dalam 2 menit</h2>
+      <ol style="margin:8px 0 0 18px;font-size:.92rem">
+        <li>Pasang <a href="https://phantom.app" target="_blank" rel="noopener">Phantom</a> di browser, atau gunakan aplikasi wallet di HP.</li>
+        <li>Buka <b>Checkout</b> → pilih produk → <b>Buat QR Solana Pay</b>. Scan, atau <b>Connect Wallet → SOL Faucet → Bayar Sekarang pakai Saldo</b> — tanpa dana asli (Devnet).</li>
+        <li>Pembayaran terdeteksi otomatis → <b>Bukti Pembayaran</b> muncul dengan signature + link Solscan + unduh JSON.</li>
+        <li>Harga dalam Rupiah dikonversi real-time oleh CoinGecko — cek angka di info pembayaran.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>Mengapa CoinGecko × Solana wajib satu aplikasi?</h2>
+      <p style="font-size:.92rem;margin-top:8px"><b>CoinGecko</b> memberi jembatan mata uang: merchant berpikir dalam Rupiah, pelanggan berpikir dalam SOL/USDC — tanpa CoinGecko, salah satu pihak harus menebak kurs dan pembayaran gagal adil.</p>
+      <p style="font-size:.92rem;margin-top:8px"><b>Solana</b> memberi penyelesaian akhir: biaya <span class="mono">~0.000005 SOL</span>, finalitas detik, dan Solana Pay reference memungkinkan bukti pembayaran diverifikasi on-chain secara otomatis — bukti yang tidak bisa dipalsukan merchant maupun pelanggan.</p>
+      <p style="font-size:.92rem;margin-top:8px">Hanya dengan keduanya bersama: <b>harga yang adil (CoinGecko) + penyelesaian yang pasti dan murah (Solana)</b>.</p>
+    </div>
+  </div>
   <div class="flow">
     ${[
       ['Merchant menentukan harga dalam Rupiah', 'Daftarkan produk & harga IDR di dashboard merchant.'],
@@ -105,9 +126,17 @@ function renderMerchant() {
       <input id="cfgName" value="${esc(cfg.name || '')}" placeholder="Toko Kopi Bahagia">
       <label>Wallet Solana merchant (penerima USDC)</label>
       <input id="cfgWallet" class="mono" value="${esc(cfg.wallet || '')}" placeholder="Contoh: 4LrwqLXR3YR5G5QWQJfdWHRYdxZ9MqwABXPX1nSP7pFN">
-      <label>Solana RPC endpoint (verifikasi pembayaran)</label>
-      <input id="cfgRpc" class="mono" value="${esc(cfg.rpc || DEFAULT_RPC)}">
-      <div style="margin-top:16px"><button class="btn" id="saveCfg">Simpan Pengaturan</button></div>
+      <label>Solana RPC endpoint (verifikasi pembayaran — kosongkan untuk default jaringan)</label>
+      <input id="cfgRpc" class="mono" value="${esc(cfg.rpc || '')}" placeholder="otomatis sesuai jaringan">
+      <label>Jaringan</label>
+      <select id="cfgNetwork">
+        <option value="devnet" ${(cfg.network || 'devnet') === 'devnet' ? 'selected' : ''}>Devnet — demo/juri (transaksi nyata, tanpa dana asli)</option>
+        <option value="mainnet" ${cfg.network === 'mainnet' ? 'selected' : ''}>Mainnet-beta — transaksi asli</option>
+      </select>
+      <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="saveCfg">Simpan Pengaturan</button>
+        <button class="btn secondary" id="cfgAirdrop" style="display:${(cfg.network || 'devnet') === 'devnet' ? '' : 'none'}">💧 SOL Faucet untuk Merchant (Devnet)</button>
+      </div>
       <div id="cfgMsg"></div>
     </div>
     <div class="card">
@@ -138,11 +167,19 @@ function renderMerchant() {
       </div>`).join('')}
   </div>`;
 
+  $('#cfgNetwork').onchange = () => { $('#cfgAirdrop').style.display = $('#cfgNetwork').value === 'devnet' ? '' : 'none'; };
   $('#saveCfg').onclick = () => {
     const wallet = $('#cfgWallet').value.trim();
+    const network = $('#cfgNetwork').value;
     if (wallet && wallet.length < 32) { $('#cfgMsg').innerHTML = '<div class="alert err">Alamat wallet Solana tidak valid.</div>'; return; }
-    store.cfg = { ...store.cfg, name: $('#cfgName').value.trim(), wallet, rpc: $('#cfgRpc').value.trim() || DEFAULT_RPC };
-    $('#cfgMsg').innerHTML = '<div class="alert ok">Pengaturan tersimpan.</div>';
+    store.cfg = { ...store.cfg, name: $('#cfgName').value.trim(), wallet, network, rpc: $('#cfgRpc').value.trim() || NETS[network].rpc };
+    $('#cfgMsg').innerHTML = `<div class="alert ok">Pengaturan tersimpan — jaringan: <b>${network.toUpperCase()}</b>.</div>`;
+  };
+  $('#cfgAirdrop').onclick = () => {
+    const wallet = $('#cfgWallet').value.trim();
+    if (!wallet || wallet.length < 32) { $('#cfgMsg').innerHTML = '<div class="alert err">Isi wallet merchant dulu.</div>'; return; }
+    window.open('https://faucet.solana.com/?address=' + wallet, '_blank', 'noopener');
+    $('#cfgMsg').innerHTML = '<div class="alert ok">💧 Faucet Devnet dibuka di tab baru — tempel wallet merchant, klik Continue, SOL masuk ±10 detik.</div>';
   };
   $('#addItem').onclick = () => {
     const name = $('#itName').value.trim();
@@ -174,6 +211,7 @@ function renderCheckout() {
   $('#app').innerHTML = `
   <h1>Checkout Pelanggan</h1>
   <p class="sub">Pilih produk, pilih token pembayaran, lalu scan QR dengan wallet Solana (Phantom, Solflare, dsb). Jumlah dikunci dari harga CoinGecko saat QR dibuat — reference unik ikut dalam transaksi untuk verifikasi otomatis.</p>
+  ${(cfg.network || 'devnet') === 'devnet' ? '<div class="alert ok">🧪 Mode <b>DEVNET</b> — semua pembayaran di halaman ini adalah transaksi nyata di Solana Devnet. Tidak punya dana? Connect wallet → klik <b>SOL Faucet</b>, atau penuhi harga tetap dikonversi real-time dari CoinGecko.</div>' : ''}
   ${!cfg.wallet ? '<div class="alert info">Merchant belum mengatur wallet penerima. <a href="#/merchant">Atur di Dashboard Merchant</a> — atau lanjut untuk demo dengan wallet contoh.</div>' : ''}
   <div class="grid2">
     <div class="card">
@@ -188,13 +226,14 @@ function renderCheckout() {
       <h2>2 · Pilih Token Pembayaran</h2>
       <label>Token</label>
       <select id="selToken">
-        ${Object.entries(KNOWN_TOKENS).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('')}
-        <option value="CUSTOM">Custom SPL (masukkan mint)</option>
+        ${(Object.entries(KNOWN_TOKENS).filter(([k]) => (cfg.network || 'devnet') === 'devnet' ? ['SOL'].includes(k) : true)).map(([k, t]) => `<option value="${k}">${esc(t.label)}</option>`).join('')}
+        <option value="CUSTOM">Custom SPL (masukkan mint — uji token apa pun)</option>
       </select>
       <div id="customWrap" style="display:none">
         <label>Mint address token SPL</label>
         <input id="inMint" class="mono" placeholder="Mint address (base58)">
       </div>
+      ${(cfg.network || 'devnet') === 'devnet' ? '<p class="refreshinfo">Mode Devnet: pembayaran dengan SOL (settlement test) atau mint SPL custom. USDC settlement asli aktif di mode Mainnet.</p>' : ''}
       <button class="btn" id="genBtn" style="margin-top:16px">Buat QR Solana Pay</button>
       <div id="rateMsg"></div>
     </div>
@@ -244,7 +283,8 @@ async function generatePayment(cfg, items) {
     const item = items[+$('#selItem').value];
     const tokenKey = $('#selToken').value;
     const wallet = cfg.wallet || '4LrwqLXR3YR5G5QWQJfdWHRYdxZ9MqwABXPX1nSP7pFN';
-    const rpc = cfg.rpc || DEFAULT_RPC;
+    const network = cfg.network || 'devnet';
+    const rpc = cfg.rpc || NETS[network].rpc;
 
     let coin, mint, decimals, tokenPriceIDR;
     if (tokenKey === 'CUSTOM') {
@@ -260,7 +300,7 @@ async function generatePayment(cfg, items) {
       coin = null;
     } else {
       const t = KNOWN_TOKENS[tokenKey];
-      coin = t.coin; mint = t.mint;
+      coin = t.coin; mint = tokenKey === 'USDC' ? NETS[network].usdc : t.mint;
       decimals = tokenKey === 'USDC' || tokenKey === 'USDT' ? 6 : (tokenKey === 'BONK' ? 5 : 9);
       const data = await cgFetch('/simple/price', { ids: coin, vs_currencies: 'idr,usd' });
       tokenPriceIDR = data?.[coin]?.idr;
@@ -279,6 +319,7 @@ async function generatePayment(cfg, items) {
     });
     if (item.memo) q.set('memo', item.memo);
     if (mint) q.set('spl-token', mint);
+    if (network === 'devnet') q.set('cluster', 'devnet'); // wallet mobile otomatis pilih Devnet
     const payUrl = `solana:${wallet}?${q.toString()}`;
 
     $('#qrBox').innerHTML = '';
@@ -292,7 +333,8 @@ async function generatePayment(cfg, items) {
       <dt>Harga ${esc(tokenKey === 'CUSTOM' ? 'token' : tokenKey)}</dt><dd class="mono">≈ ${fmtIDR(tokenPriceIDR)} / token <span class="tag info">CoinGecko</span></dd>
       <dt>Jumlah dibayar</dt><dd><b>${fmtNum(rounded, decimals)} ${esc(tokenKey === 'CUSTOM' ? 'token' : tokenKey)}</b></dd>
       <dt>Penerima (merchant)</dt><dd class="mono">${esc(wallet)}</dd>
-      <dt>Settlement</dt><dd>USDC (merchant menerima langsung)</dd>
+      <dt>Settlement</dt><dd>${network === 'devnet' ? 'SOL (settlement test di Devnet) — mode Mainnet: USDC' : 'USDC (merchant menerima langsung)'}</dd>
+      <dt>Jaringan</dt><dd><span class="tag ${network === 'devnet' ? 'warn' : 'ok'}">${network.toUpperCase()}</span> ${esc(NETS[network].label)}</dd>
       <dt>Reference</dt><dd class="mono">${esc(reference)}</dd>`;
 
     // start polling
@@ -300,7 +342,7 @@ async function generatePayment(cfg, items) {
     $('#pollText').textContent = 'Menunggu pembayaran… (dicek otomatis via Solana RPC setiap 8 detik)';
     $('#pollDot').className = 'dot wait';
     pollTimer = setInterval(() => verifyPayment(rpc, wallet, reference, startedAt, item, tokenKey, rounded, tokenPriceIDR), 8000);
-    payCtx = { rpc, wallet, reference, startedAt, item, tokenKey, rounded, decimals, mint, priceIDR: item.priceIDR, tokenPriceIDR };
+    payCtx = { rpc, wallet, reference, startedAt, item, tokenKey, rounded, decimals, mint, priceIDR: item.priceIDR, tokenPriceIDR, network };
     renderWallet();
   } catch (e) {
     $('#payCard').style.display = 'none';
@@ -428,11 +470,19 @@ function renderWallet(msg, cls) {
     </div>
     <div id="walletBalances" style="margin-top:12px;font-size:.9rem"><span class="skeleton"></span></div>
     <div id="walletMsg">${msg ? `<div class="alert ${cls || 'err'}">${esc(msg)}</div>` : ''}</div>
-    <button class="btn" id="payNowBtn" style="margin-top:14px" ${payCtx ? '' : 'disabled'}>💳 Bayar Sekarang pakai Saldo</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn" id="payNowBtn" ${payCtx ? '' : 'disabled'}>💳 Bayar Sekarang pakai Saldo</button>
+      ${(payCtx?.network || netOf(store.cfg).network || 'devnet') === 'devnet' ? '<button class="btn secondary" id="airdropBtn">💧 SOL Faucet (Devnet)</button>' : ''}
+    </div>
+    ${(payCtx?.network || netOf(store.cfg).network || 'devnet') === 'devnet' ? `<p class="refreshinfo">Mode Devnet: transaksi nyata di testnet, tanpa dana asli. Butuh SOL? Klik faucet di atas (RPC faucet Devnet sudah ditutup, jadi buka faucet web resmi). Butuh token lain? Buat/ambil mint lalu uji via opsi Custom SPL.</p>` : ''}
     ${payCtx ? '' : '<p class="refreshinfo">Buat QR pembayaran dulu (langkah 3) untuk mengunci jumlah & reference, lalu bayar di sini.</p>'}`;
 
   $('#discBtn').onclick = () => { try { prov.disconnect?.(); } catch {} walletState.connected = false; walletState.pubkey = null; renderWallet(); };
   $('#payNowBtn')?.addEventListener('click', () => payWithWallet());
+  $('#airdropBtn')?.addEventListener('click', () => {
+    window.open('https://faucet.solana.com/?address=' + walletState.pubkey.toString(), '_blank', 'noopener');
+    renderWallet('Faucet Devnet dibuka di tab baru — tempel address wallet-mu, klik Continue, SOL masuk dalam ±10 detik. Setelah itu kembali dan klik Bayar Sekarang.', 'ok');
+  });
   refreshBalances();
 }
 
@@ -452,17 +502,19 @@ async function refreshBalances() {
   const el = $('#walletBalances');
   if (!el || !walletState.connected) return;
   try {
-    const rpc = (store.cfg.rpc || DEFAULT_RPC);
+    const rpc = (store.cfg.rpc || netOf(store.cfg).rpc);
     const pk = walletState.pubkey;
     const lamports = await rpcCall(rpc, 'getBalance', [pk.toString()]);
     const sol = lamports / 1e9;
     let usdcHtml = '';
-    try {
-      const r = await rpcCall(rpc, 'getTokenAccountsByOwner', [pk.toString(), { mint: USDC_MINT }, { encoding: 'jsonParsed' }]);
-      let usdc = 0;
-      for (const acc of (r.value || [])) usdc += parseFloat(acc.account.data.parsed.info.tokenAmount.uiAmount || 0);
-      usdcHtml = ` · <b>${fmtNum(usdc, 2)} USDC</b>`;
-    } catch { /* token balance opsional */ }
+    if ((store.cfg.network || 'devnet') !== 'devnet') {
+      try {
+        const r = await rpcCall(rpc, 'getTokenAccountsByOwner', [pk.toString(), { mint: netOf(store.cfg).usdc }, { encoding: 'jsonParsed' }]);
+        let usdc = 0;
+        for (const acc of (r.value || [])) usdc += parseFloat(acc.account.data.parsed.info.tokenAmount.uiAmount || 0);
+        usdcHtml = ` · <b>${fmtNum(usdc, 2)} USDC</b>`;
+      } catch { /* token balance opsional */ }
+    }
     el.innerHTML = `Saldo: <b>${fmtNum(sol, 5)} SOL</b>${usdcHtml}`;
   } catch (e) {
     el.innerHTML = `<span style="color:var(--warn)">Gagal memuat saldo: ${esc(e.message)}</span>`;
@@ -474,7 +526,7 @@ async function payWithWallet() {
   if (!prov || !payCtx || !walletLibsReady()) return;
 
   if (payCtx.tokenKey === 'CUSTOM') {
-    renderWallet('Pembayaran in-app mendukung SOL & USDC. Untuk token SPL custom, gunakan QR (scan dari wallet).');
+    renderWallet('Pembayaran in-app mendukung SOL & token bawaan. Untuk token SPL custom, gunakan QR (scan dari wallet).');
     return;
   }
 
