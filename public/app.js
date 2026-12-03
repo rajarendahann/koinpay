@@ -76,6 +76,10 @@ function renderHome() {
       <a class="btn secondary" href="#/checkout">Coba Checkout Pelanggan</a>
     </div>
   </div>
+  <div class="card">
+    <h2>👤 Akun Pelanggan — Hubungkan Wallet</h2>
+    <div id="authBody"></div>
+  </div>
   <div class="grid2">
     <div class="card">
       <h2>🧪 Quickstart Juri — uji dalam 2 menit</h2>
@@ -110,6 +114,7 @@ function renderHome() {
     </div>
     <p class="refreshinfo">Harga bersumber dari CoinGecko Pro API — /simple/price (IDR & USD) dan /onchain/simple/price untuk mint SPL custom.</p>
   </div>`;
+  renderAuth();
 }
 
 /* ================= MERCHANT ================= */
@@ -128,6 +133,8 @@ function renderMerchant() {
       <input id="cfgWallet" class="mono" value="${esc(cfg.wallet || '')}" placeholder="Contoh: 4LrwqLXR3YR5G5QWQJfdWHRYdxZ9MqwABXPX1nSP7pFN">
       <label>Solana RPC endpoint (verifikasi pembayaran — kosongkan untuk default jaringan)</label>
       <input id="cfgRpc" class="mono" value="${esc(cfg.rpc || '')}" placeholder="otomatis sesuai jaringan">
+      <label>Privy App ID (login email/Gmail pelanggan — buat gratis di dashboard.privy.io)</label>
+      <input id="cfgPrivy" class="mono" value="${esc(cfg.privyAppId || '')}" placeholder="clxxxxxxxxxxxxxxxxxxxxxxx">
       <label>Jaringan</label>
       <select id="cfgNetwork">
         <option value="devnet" ${(cfg.network || 'devnet') === 'devnet' ? 'selected' : ''}>Devnet — demo/juri (transaksi nyata, tanpa dana asli)</option>
@@ -172,7 +179,7 @@ function renderMerchant() {
     const wallet = $('#cfgWallet').value.trim();
     const network = $('#cfgNetwork').value;
     if (wallet && wallet.length < 32) { $('#cfgMsg').innerHTML = '<div class="alert err">Alamat wallet Solana tidak valid.</div>'; return; }
-    store.cfg = { ...store.cfg, name: $('#cfgName').value.trim(), wallet, network, rpc: $('#cfgRpc').value.trim() || NETS[network].rpc };
+    store.cfg = { ...store.cfg, name: $('#cfgName').value.trim(), wallet, network, privyAppId: $('#cfgPrivy').value.trim(), rpc: $('#cfgRpc').value.trim() || NETS[network].rpc };
     $('#cfgMsg').innerHTML = `<div class="alert ok">Pengaturan tersimpan — jaringan: <b>${network.toUpperCase()}</b>.</div>`;
   };
   $('#cfgAirdrop').onclick = () => {
@@ -392,7 +399,129 @@ async function verifyPayment(rpc, wallet, reference, startedAt, item, tokenKey, 
   }
 }
 
-/* ================= WALLET (connect + bayar pakai saldo) ================= */
+/* ================= AUTH PELANGGAN (Solana wallet + Privy email) ================= */
+let privyCtx = null; // { privy, mod, frame }
+let authState = { solana: null, privy: JSON.parse(localStorage.getItem('koinpay_privy_session') || 'null') };
+
+async function loadPrivy(appId) {
+  if (privyCtx) return privyCtx;
+  const mod = await import('https://esm.sh/@privy-io/js-sdk-core');
+  const Privy = mod.default || mod.Privy;
+  const privy = new Privy({ appId });
+  const frame = document.createElement('iframe');
+  frame.src = await privy.embeddedWallet.getURL();
+  frame.allow = 'publickey-credentials-get *; clipboard-write';
+  frame.style.cssText = 'display:none';
+  document.body.appendChild(frame);
+  frame.addEventListener('load', () => { try { privy.setMessagePoster(frame.contentWindow); } catch {} });
+  window.addEventListener('message', e => { try { privy.embeddedWallet.onMessage(e.data); } catch {} });
+  await new Promise(r => setTimeout(r, 1200));
+  privyCtx = { privy, mod, frame };
+  return privyCtx;
+}
+
+function renderAuth(msg, cls) {
+  const body = $('#authBody');
+  if (!body) return;
+  const cfg = store.cfg;
+  const solProv = getWalletProvider();
+
+  const connected = authState.solana || authState.privy;
+  if (connected) {
+    body.innerHTML = `
+      <span class="tag ok">TERHUBUNG</span>
+      ${authState.solana ? `<div style="margin-top:8px">Wallet Solana (extension): <b class="mono">${esc(authState.solana)}</b></div>` : ''}
+      ${authState.privy ? `<div style="margin-top:8px">Login via email: <b>${esc(authState.privy.email)}</b><br>Embedded Solana wallet (Privy): <b class="mono">${esc(authState.privy.address)}</b></div>` : ''}
+      <div style="margin-top:12px"><button class="btn small secondary" id="authOut">Keluar</button></div>
+      ${msg ? `<div class="alert ${cls || 'err'}" style="margin-top:10px">${esc(msg)}</div>` : ''}`;
+    $('#authOut').onclick = () => {
+      authState.solana = null;
+      if (authState.privy) { try { privyCtx?.privy.auth.logout?.(); } catch {} }
+      authState.privy = null; localStorage.removeItem('koinpay_privy_session');
+      renderAuth();
+    };
+    return;
+  }
+
+  body.innerHTML = `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <button class="btn" id="authSolBtn">🔌 Connect Solana Wallet${solProv ? '' : ' (pasang Phantom)'}</button>
+      <button class="btn secondary" id="authPrivyBtn">📧 Login dengan Gmail (Privy)</button>
+    </div>
+    <div id="authExtra" style="margin-top:10px"></div>
+    ${msg ? `<div class="alert ${cls || 'err'}" style="margin-top:10px">${esc(msg)}</div>` : ''}
+    <p class="refreshinfo" style="margin-top:10px">Wallet extension (Phantom/Solflare) atau wallet embedded via email Gmail — dua-duanya langsung punya alamat Solana untuk membayar merchant.</p>`;
+
+  $('#authSolBtn').onclick = async () => {
+    try {
+      const prov = getWalletProvider();
+      if (!prov) { renderAuth('Tidak ada wallet terdeteksi. Pasang Phantom di browser ini, atau login dengan Gmail untuk dapat wallet embedded.'); return; }
+      const res = await prov.connect();
+      const pk = res.publicKey?.toString?.() || prov.publicKey.toString();
+      authState.solana = pk;
+      renderAuth(null, 'ok');
+    } catch (e) { renderAuth('Koneksi dibatalkan: ' + (e.message || e)); }
+  };
+  $('#authPrivyBtn').onclick = () => renderPrivyEmail();
+}
+
+function renderPrivyEmail() {
+  const cfg = store.cfg;
+  if (!cfg.privyAppId) {
+    renderAuth('Privy App ID belum diatur. Isi di Dashboard Merchant → Pengaturan Toko (buat gratis di dashboard.privy.io, lalu tambahkan domain situs ini ke allowed origins).');
+    return;
+  }
+  $('#authExtra').innerHTML = `
+    <label>Email (Gmail)</label>
+    <input id="privyEmail" type="email" placeholder="nama@gmail.com">
+    <button class="btn small" id="privySend" style="margin-top:10px">Kirim Kode OTP</button>
+    <div id="privyStep2"></div>`;
+  $('#privySend').onclick = async () => {
+    const email = $('#privyEmail').value.trim();
+    if (!email.includes('@')) { $('#privyStep2').innerHTML = '<div class="alert err">Email tidak valid.</div>'; return; }
+    try {
+      $('#privyStep2').innerHTML = '<div class="alert info">Mengirim kode OTP…</div>';
+      const { privy } = await loadPrivy(cfg.privyAppId);
+      await privy.auth.email.sendCode(email);
+      $('#privyStep2').innerHTML = `
+        <div class="alert info">Kode OTP dikirim ke <b>${esc(email)}</b> — cek inbox (atau folder spam).</div>
+        <label>Kode OTP (6 digit)</label>
+        <input id="privyCode" inputmode="numeric" placeholder="123456">
+        <button class="btn small" id="privyVerify" style="margin-top:10px">Verifikasi & Masuk</button>`;
+      $('#privyVerify').onclick = verifyPrivy;
+    } catch (e) {
+      $('#privyStep2').innerHTML = '<div class="alert err">Gagal kirim OTP: ' + esc(e.message || e) + ' — pastikan domain situs ini ditambahkan ke allowed origins di dashboard Privy.</div>';
+    }
+  };
+}
+
+async function verifyPrivy() {
+  const cfg = store.cfg;
+  const email = $('#privyEmail').value.trim();
+  const code = $('#privyCode').value.trim();
+  try {
+    $('#privyStep2').innerHTML = '<div class="alert info">Memverifikasi kode…</div>';
+    const { privy, mod } = await loadPrivy(cfg.privyAppId);
+    const session = await privy.auth.email.loginWithCode(email, code, undefined, { solana: { createOnLogin: 'users-without-wallets' } });
+    let user = session.user;
+    let wallet = mod.getUserEmbeddedSolanaWallet?.(user);
+    if (!wallet) {
+      $('#privyStep2').innerHTML = '<div class="alert info">Membuat embedded Solana wallet…</div>';
+      const res = await privy.embeddedWallet.createSolana();
+      if (res?.user) user = res.user;
+      wallet = mod.getUserEmbeddedSolanaWallet?.(user) || (res?.wallet ?? null);
+    }
+    const address = wallet?.address || wallet?.address?.toString?.() || '';
+    if (!address) throw new Error('Wallet embedded belum siap — coba lagi.');
+    authState.privy = { email, address };
+    localStorage.setItem('koinpay_privy_session', JSON.stringify(authState.privy));
+    renderAuth(null, 'ok');
+  } catch (e) {
+    $('#privyStep2').innerHTML = '<div class="alert err">Login gagal: ' + esc(e.message || e) + '</div>';
+  }
+}
+
+
 const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
 
 function getWalletProvider() {
