@@ -6,6 +6,7 @@
 
 const CG_API = 'https://pro-api.coingecko.com/api/v3';
 const CG_KEY = 'CG-rmYmbqvSjAGFaXbLzhwNcbzz';
+const PRIVY_APP_ID = 'cmx84338m00rc0gi9j8xoqtll'; // App ID client-side (bukan secret!)
 const DEFAULT_RPC = 'https://api.mainnet-beta.solana.com';
 
 const NETS = {
@@ -467,7 +468,8 @@ function renderAuth(msg, cls) {
 
 function renderPrivyEmail() {
   const cfg = store.cfg;
-  if (!cfg.privyAppId) {
+  const appId = cfg.privyAppId || PRIVY_APP_ID;
+  if (!appId) {
     renderAuth('Privy App ID belum diatur. Isi di Dashboard Merchant → Pengaturan Toko (buat gratis di dashboard.privy.io, lalu tambahkan domain situs ini ke allowed origins).');
     return;
   }
@@ -481,7 +483,7 @@ function renderPrivyEmail() {
     if (!email.includes('@')) { $('#privyStep2').innerHTML = '<div class="alert err">Email tidak valid.</div>'; return; }
     try {
       $('#privyStep2').innerHTML = '<div class="alert info">Mengirim kode OTP…</div>';
-      const { privy } = await loadPrivy(cfg.privyAppId);
+      const { privy } = await loadPrivy(appId);
       await privy.auth.email.sendCode(email);
       $('#privyStep2').innerHTML = `
         <div class="alert info">Kode OTP dikirim ke <b>${esc(email)}</b> — cek inbox (atau folder spam).</div>
@@ -501,7 +503,7 @@ async function verifyPrivy() {
   const code = $('#privyCode').value.trim();
   try {
     $('#privyStep2').innerHTML = '<div class="alert info">Memverifikasi kode…</div>';
-    const { privy, mod } = await loadPrivy(cfg.privyAppId);
+    const { privy, mod } = await loadPrivy(cfg.privyAppId || PRIVY_APP_ID);
     const session = await privy.auth.email.loginWithCode(email, code, undefined, { solana: { createOnLogin: 'users-without-wallets' } });
     let user = session.user;
     let wallet = mod.getUserEmbeddedSolanaWallet?.(user);
