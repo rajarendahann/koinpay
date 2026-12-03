@@ -26,6 +26,35 @@ const KNOWN_TOKENS = {
 /* ---------- utils ---------- */
 const $ = (sel, el) => (el || document).querySelector(sel);
 const fmtIDR = n => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
+
+/* ---- mata uang tampilan (auto-detect region via bahasa) — dasar harga tetap IDR ---- */
+const CURRENCIES = {
+  id: { code: 'IDR', locale: 'id-ID' },
+  en: { code: 'USD', locale: 'en-US' },
+  zh: { code: 'CNY', locale: 'zh-CN' },
+  ko: { code: 'KRW', locale: 'ko-KR' },
+  ja: { code: 'JPY', locale: 'ja-JP' },
+  de: { code: 'EUR', locale: 'de-DE' },
+};
+let FX = (() => { try { const c = JSON.parse(localStorage.getItem('koinpay_fx')); return (c && Date.now() - c.t < 5 * 60 * 1000) ? c.v : null; } catch { return null; } })();
+async function ensureFx() {
+  try {
+    const d = await cgFetch('/simple/price', { ids: 'usd-coin', vs_currencies: 'idr,usd,krw,jpy,eur,cny' });
+    FX = d['usd-coin'];
+    localStorage.setItem('koinpay_fx', JSON.stringify({ t: Date.now(), v: FX }));
+    navigate(); // render ulang dengan kurs terbaru
+  } catch { /* fallback tetap IDR */ }
+}
+function fmtPrice(idr) {
+  const c = CURRENCIES[LANG] || CURRENCIES.en;
+  if (c.code === 'IDR') return fmtIDR(idr);
+  const rate = FX && FX[c.code.toLowerCase()];
+  if (!rate || !FX?.idr) return fmtIDR(idr);
+  const v = idr / FX.idr * rate;
+  const frac = v >= 1000 ? 0 : v >= 1 ? 2 : 4;
+  return new Intl.NumberFormat(c.locale, { style: 'currency', currency: c.code, maximumFractionDigits: frac }).format(v);
+}
+function curBadge() { return t('cur.badge', { cur: (CURRENCIES[LANG] || CURRENCIES.en).code }); }
 const fmtNum = (n, d) => n.toLocaleString('id-ID', { maximumFractionDigits: d ?? 9 });
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -167,7 +196,7 @@ function renderMerchant() {
       <div class="itemrow">
         <div>
           <div class="name">${esc(it.name)}</div>
-          <div class="price">${fmtIDR(it.priceIDR)}${it.memo ? ' · ' + esc(it.memo) : ''}</div>
+          <div class="price">${fmtPrice(it.priceIDR)}${it.memo ? ' · ' + esc(it.memo) : ''}</div>
         </div>
         <div style="display:flex;gap:8px">
           <a class="btn small secondary" href="#/checkout?item=${i}">${t('m.checkout')}</a>
@@ -220,6 +249,7 @@ function renderCheckout() {
   $('#app').innerHTML = `
   <h1>${t('ck.h1')}</h1>
   <p class="sub">${t('ck.sub')}</p>
+  <p class="refreshinfo" style="margin-top:-18px;margin-bottom:16px">${curBadge()}</p>
   ${(cfg.network || 'devnet') === 'devnet' ? `<div class="alert ok">${t('ck.devnet')}</div>` : ''}
   ${!cfg.wallet ? `<div class="alert info">${t('ck.nowallet')}</div>` : ''}
   <div class="grid2">
@@ -227,7 +257,7 @@ function renderCheckout() {
       <h2>${t('c1.title')}</h2>
       ${items.length === 0 ? `<div class="empty">${t('m.empty')}</div>` :
       `<label>${t('c1.prod')}</label><select id="selItem">
-        ${items.map((it, i) => `<option value="${i}" ${i === preItem ? 'selected' : ''}>${esc(it.name)} — ${fmtIDR(it.priceIDR)}</option>`).join('')}
+        ${items.map((it, i) => `<option value="${i}" ${i === preItem ? 'selected' : ''}>${esc(it.name)} — ${fmtPrice(it.priceIDR)}</option>`).join('')}
       </select>
       <div id="priceBox" style="margin-top:14px;font-size:.95rem;color:var(--muted)">${t('c1.price')} <b id="priceIDR" style="color:var(--fg)"></b></div>`}
     </div>
@@ -269,7 +299,7 @@ function renderCheckout() {
   <div class="card" id="errCard" style="display:none"><div class="alert err" id="errText"></div></div>`;
 
   if (items.length === 0) { renderWallet(); return; }
-  const updPrice = () => { $('#priceIDR').textContent = fmtIDR(items[+$('#selItem').value].priceIDR); };
+  const updPrice = () => { $('#priceIDR').textContent = fmtPrice(items[+$('#selItem').value].priceIDR) + ' ' + t('cur.base', { idr: fmtIDR(items[+$('#selItem').value].priceIDR) }); };
   $('#selItem').onchange = updPrice; updPrice();
 
   $('#selToken').onchange = () => { $('#customWrap').style.display = $('#selToken').value === 'CUSTOM' ? '' : 'none'; };
@@ -338,8 +368,8 @@ async function generatePayment(cfg, items) {
     $('#payCard').style.display = '';
     $('#payInfo').innerHTML = `
       <dt>${t('pi.prod')}</dt><dd>${esc(item.name)}</dd>
-      <dt>${t('pi.mprice')}</dt><dd><b>${fmtIDR(item.priceIDR)}</b></dd>
-      <dt>${t('pi.tprice', { tok: esc(tokenKey === 'CUSTOM' ? t('pi.token') : tokenKey) })}</dt><dd class="mono">≈ ${fmtIDR(tokenPriceIDR)} / ${t('pi.token')} <span class="tag info">${t('pi.cg')}</span></dd>
+      <dt>${t('pi.mprice')}</dt><dd><b>${fmtPrice(item.priceIDR)}</b> <span style="color:var(--muted)">${t('cur.base', { idr: fmtIDR(item.priceIDR) })}</span></dd>
+      <dt>${t('pi.tprice', { tok: esc(tokenKey === 'CUSTOM' ? t('pi.token') : tokenKey) })}</dt><dd class="mono">≈ ${fmtPrice(tokenPriceIDR)} / ${t('pi.token')} <span class="tag info">${t('pi.cg')}</span></dd>
       <dt>${t('pi.amount')}</dt><dd><b>${fmtNum(rounded, decimals)} ${esc(tokenKey === 'CUSTOM' ? t('pi.token') : tokenKey)}</b></dd>
       <dt>${t('pi.recipient')}</dt><dd class="mono">${esc(wallet)}</dd>
       <dt>Settlement</dt><dd>${t(network === 'devnet' ? 'pi.settle.dev' : 'pi.settle.main')}</dd>
@@ -760,8 +790,8 @@ function renderProofs() {
       <h2>${t('p.received', { item: esc(p.item) })}</h2>
       <dl class="kv">
         <dt>${t('p.no')}</dt><dd class="mono">KP-${esc(p.reference.slice(0, 8).toUpperCase())}</dd>
-        <dt>${t('p.bill')}</dt><dd>${fmtIDR(p.itemIDR)}</dd>
-        <dt>${t('p.paidwith')}</dt><dd>${fmtNum(p.tokenAmount, 9)} ${esc(p.token)} ${t('p.at', { p: fmtIDR(p.tokenPriceIDR) })}</dd>
+        <dt>${t('p.bill')}</dt><dd>${fmtPrice(p.itemIDR)} <span style="color:var(--muted)">${t('cur.base', { idr: fmtIDR(p.itemIDR) })}</span></dd>
+        <dt>${t('p.paidwith')}</dt><dd>${fmtNum(p.tokenAmount, 9)} ${esc(p.token)} ${t('p.at', { p: fmtPrice(p.tokenPriceIDR) })}</dd>
         <dt>${t('p.recipient')}</dt><dd class="mono">${esc(p.wallet)}</dd>
         <dt>${t('p.sig')}</dt><dd class="mono">${esc(p.signature)}</dd>
         <dt>${t('p.ref')}</dt><dd class="mono">${esc(p.reference)}</dd>
@@ -791,3 +821,4 @@ function saveProof(p) {
 }
 
 navigate();
+ensureFx();

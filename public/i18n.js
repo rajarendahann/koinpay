@@ -79,6 +79,8 @@ id: {
   'p.solscan':'Lihat di Solscan ↗','p.download':'⬇ Unduh Bukti (JSON)',
   'p.note':'Catatan demo: bukti tersimpan di browser ini (localStorage). Untuk produksi, bukti sebaiknya disimpan di backend merchant.',
   'lang.label':'Bahasa',
+  'cur.badge':'💱 Mata uang tampilan otomatis: <b>{cur}</b> · harga dasar dalam IDR · kurs via CoinGecko',
+  'cur.base':'(dasar: {idr})',
 },
 en: {
   'nav.home':'Home','nav.merchant':'Merchant Dashboard','nav.checkout':'Checkout','nav.proofs':'Payment Proofs',
@@ -157,6 +159,8 @@ en: {
   'p.solscan':'View on Solscan ↗','p.download':'⬇ Download Proof (JSON)',
   'p.note':'Demo note: proofs are stored in this browser (localStorage). In production, proofs should live in the merchant backend.',
   'lang.label':'Language',
+  'cur.badge':'💱 Auto-detected display currency: <b>{cur}</b> · base price in IDR · rate via CoinGecko',
+  'cur.base':'(base: {idr})',
 },
 zh: {
   'nav.home':'首页','nav.merchant':'商户后台','nav.checkout':'收银台','nav.proofs':'支付凭证',
@@ -235,6 +239,8 @@ zh: {
   'p.solscan':'在 Solscan 查看 ↗','p.download':'⬇ 下载凭证（JSON）',
   'p.note':'演示说明：凭证保存在此浏览器（localStorage）。生产环境中凭证应保存在商户后端。',
   'lang.label':'语言',
+  'cur.badge':'💱 自动检测显示货币：<b>{cur}</b> · 基准价格为印尼盾 · 汇率来自 CoinGecko',
+  'cur.base':'（基准：{idr}）',
 },
 ko: {
   'nav.home':'홈','nav.merchant':'판매자 대시보드','nav.checkout':'결제하기','nav.proofs':'결제 증명',
@@ -313,6 +319,8 @@ ko: {
   'p.solscan':'Solscan에서 보기 ↗','p.download':'⬇ 증명 다운로드(JSON)',
   'p.note':'데모 참고: 증명은 이 브라우저(localStorage)에 저장됩니다. 프로덕션에서는 판매자 백엔드에 저장해야 합니다.',
   'lang.label':'언어',
+  'cur.badge':'💱 자동 감지 표시 통화: <b>{cur}</b> · 기준 가격은 IDR · CoinGecko 환율',
+  'cur.base':'(기준: {idr})',
 },
 ja: {
   'nav.home':'ホーム','nav.merchant':'マーチャント管理','nav.checkout':'チェックアウト','nav.proofs':'支払い証明',
@@ -391,6 +399,8 @@ ja: {
   'p.solscan':'Solscan で表示 ↗','p.download':'⬇ 証明をダウンロード(JSON)',
   'p.note':'デモの注意: 証明はこのブラウザ(localStorage)に保存されます。本番ではマーチャントのバックエンドに保存すべきです。',
   'lang.label':'言語',
+  'cur.badge':'💱 表示通貨は自動検出: <b>{cur}</b> · 基準価格は IDR · レートは CoinGecko',
+  'cur.base':'（基準: {idr}）',
 },
 de: {
   'nav.home':'Start','nav.merchant':'Händler-Dashboard','nav.checkout':'Kasse','nav.proofs':'Zahlungsnachweise',
@@ -469,6 +479,8 @@ de: {
   'p.solscan':'Auf Solscan ansehen ↗','p.download':'⬇ Nachweis herunterladen (JSON)',
   'p.note':'Demo-Hinweis: Nachweise werden in diesem Browser (localStorage) gespeichert. In Produktion gehören sie in das Händler-Backend.',
   'lang.label':'Sprache',
+  'cur.badge':'💱 Automatisch erkannte Anzeigewährung: <b>{cur}</b> · Basispreis in IDR · Kurs via CoinGecko',
+  'cur.base':'(Basis: {idr})',
 },
 };
 
