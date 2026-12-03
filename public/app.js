@@ -161,6 +161,8 @@ function renderMerchant() {
 
 /* ================= CHECKOUT ================= */
 let pollTimer = null;
+let payCtx = null;          // konteks pembayaran aktif (hasil generate QR)
+const walletState = { provider: null, pubkey: null, connected: false };
 
 function renderCheckout() {
   const cfg = store.cfg;
@@ -211,15 +213,21 @@ function renderCheckout() {
       </div>
     </div>
   </div>
+  <div class="card" id="walletCard">
+    <h2>4 · Atau Bayar Langsung dengan Wallet Terhubung</h2>
+    <p class="sub" style="margin-bottom:12px">Hubungkan Phantom / Solflare di browser ini dan bayar langsung menggunakan saldo — tanpa scan QR. Jumlah tetap dikunci dari harga CoinGecko dan reference ikut dalam transaksi.</p>
+    <div id="walletBody"></div>
+  </div>
   <div class="card" id="errCard" style="display:none"><div class="alert err" id="errText"></div></div>`;
 
-  if (items.length === 0) return;
+  if (items.length === 0) { renderWallet(); return; }
   const updPrice = () => { $('#priceIDR').textContent = fmtIDR(items[+$('#selItem').value].priceIDR); };
   $('#selItem').onchange = updPrice; updPrice();
 
   $('#selToken').onchange = () => { $('#customWrap').style.display = $('#selToken').value === 'CUSTOM' ? '' : 'none'; };
 
   $('#genBtn').onclick = () => generatePayment(cfg, items);
+  renderWallet();
 }
 
 async function cgFetch(path, params) {
@@ -292,6 +300,8 @@ async function generatePayment(cfg, items) {
     $('#pollText').textContent = 'Menunggu pembayaran… (dicek otomatis via Solana RPC setiap 8 detik)';
     $('#pollDot').className = 'dot wait';
     pollTimer = setInterval(() => verifyPayment(rpc, wallet, reference, startedAt, item, tokenKey, rounded, tokenPriceIDR), 8000);
+    payCtx = { rpc, wallet, reference, startedAt, item, tokenKey, rounded, decimals, mint, priceIDR: item.priceIDR, tokenPriceIDR };
+    renderWallet();
   } catch (e) {
     $('#payCard').style.display = 'none';
     $('#errCard').style.display = '';
@@ -340,7 +350,219 @@ async function verifyPayment(rpc, wallet, reference, startedAt, item, tokenKey, 
   }
 }
 
-/* ================= PROOFS ================= */
+/* ================= WALLET (connect + bayar pakai saldo) ================= */
+const MEMO_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+
+function getWalletProvider() {
+  return window.phantom?.solana || (window.solana?.isPhantom ? window.solana : null) || window.solflare || null;
+}
+
+function walletLibsReady() { return typeof solanaWeb3 !== 'undefined'; }
+
+/* Instruksi SPL Token ditulis manual di atas web3.js (bundle iife spl-token tidak tersedia) */
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXdYuMeLN5DYhH6LPuC';
+const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
+const SYSTEM_PROGRAM = '11111111111111111111111111111111';
+
+function deriveAta(mint, owner) {
+  const [ata] = solanaWeb3.PublicKey.findProgramAddressSync(
+    [owner.toBuffer(), new solanaWeb3.PublicKey(TOKEN_PROGRAM).toBuffer(), mint.toBuffer()],
+    new solanaWeb3.PublicKey(ATA_PROGRAM));
+  return ata;
+}
+function createAtaInstruction(payer, owner, mint, ata) {
+  return new solanaWeb3.TransactionInstruction({
+    programId: new solanaWeb3.PublicKey(ATA_PROGRAM),
+    keys: [
+      { pubkey: payer, isSigner: true, isWritable: true },
+      { pubkey: owner, isSigner: false, isWritable: false },
+      { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: ata, isSigner: false, isWritable: true },
+      { pubkey: new solanaWeb3.PublicKey(SYSTEM_PROGRAM), isSigner: false, isWritable: false },
+      { pubkey: new solanaWeb3.PublicKey(TOKEN_PROGRAM), isSigner: false, isWritable: false },
+    ],
+    data: new Uint8Array(0),
+  });
+}
+function splTransferInstruction(source, dest, owner, amountBig) {
+  const data = new Uint8Array(9);
+  data[0] = 3; // instruction index 3 = Transfer
+  new DataView(data.buffer).setBigUint64(1, amountBig, true);
+  return new solanaWeb3.TransactionInstruction({
+    programId: new solanaWeb3.PublicKey(TOKEN_PROGRAM),
+    keys: [
+      { pubkey: source, isSigner: false, isWritable: true },
+      { pubkey: dest, isSigner: false, isWritable: true },
+      { pubkey: owner, isSigner: true, isWritable: false },
+    ],
+    data,
+  });
+}
+
+function renderWallet(msg, cls) {
+  const body = $('#walletBody');
+  if (!body) return;
+  const prov = getWalletProvider();
+
+  if (!walletLibsReady()) {
+    body.innerHTML = '<div class="alert info">Pustaka @solana/web3.js belum termuat (butuh koneksi internet ke CDN). Pembayaran via QR tetap tersedia.</div>';
+    return;
+  }
+  if (!prov) {
+    body.innerHTML = '<div class="alert info">Tidak ada wallet Solana terdeteksi di browser. Pasang <a href="https://phantom.app" target="_blank" rel="noopener">Phantom</a> atau <a href="https://solflare.com" target="_blank" rel="noopener">Solflare</a>, atau gunakan QR di atas dengan aplikasi wallet di HP.</div>';
+    return;
+  }
+
+  if (!walletState.connected) {
+    body.innerHTML = `<button class="btn" id="connectBtn">🔌 Connect Wallet</button><div id="walletMsg">${msg ? `<div class="alert ${cls || 'err'}">${esc(msg)}</div>` : ''}</div>`;
+    $('#connectBtn').onclick = connectWallet;
+    return;
+  }
+
+  body.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div>
+        <span class="tag ok">TERHUBUNG</span> <b class="mono" id="walletAddr">${esc(walletState.pubkey.toString())}</b>
+      </div>
+      <button class="btn small secondary" id="discBtn">Putuskan</button>
+    </div>
+    <div id="walletBalances" style="margin-top:12px;font-size:.9rem"><span class="skeleton"></span></div>
+    <div id="walletMsg">${msg ? `<div class="alert ${cls || 'err'}">${esc(msg)}</div>` : ''}</div>
+    <button class="btn" id="payNowBtn" style="margin-top:14px" ${payCtx ? '' : 'disabled'}>💳 Bayar Sekarang pakai Saldo</button>
+    ${payCtx ? '' : '<p class="refreshinfo">Buat QR pembayaran dulu (langkah 3) untuk mengunci jumlah & reference, lalu bayar di sini.</p>'}`;
+
+  $('#discBtn').onclick = () => { try { prov.disconnect?.(); } catch {} walletState.connected = false; walletState.pubkey = null; renderWallet(); };
+  $('#payNowBtn')?.addEventListener('click', () => payWithWallet());
+  refreshBalances();
+}
+
+async function connectWallet() {
+  try {
+    const prov = getWalletProvider();
+    const res = await prov.connect();
+    const pk = new solanaWeb3.PublicKey(res.publicKey?.toString?.() || prov.publicKey.toString());
+    walletState.provider = prov; walletState.pubkey = pk; walletState.connected = true;
+    renderWallet(null, 'ok');
+  } catch (e) {
+    renderWallet('Koneksi wallet dibatalkan: ' + e.message);
+  }
+}
+
+async function refreshBalances() {
+  const el = $('#walletBalances');
+  if (!el || !walletState.connected) return;
+  try {
+    const rpc = (store.cfg.rpc || DEFAULT_RPC);
+    const pk = walletState.pubkey;
+    const lamports = await rpcCall(rpc, 'getBalance', [pk.toString()]);
+    const sol = lamports / 1e9;
+    let usdcHtml = '';
+    try {
+      const r = await rpcCall(rpc, 'getTokenAccountsByOwner', [pk.toString(), { mint: USDC_MINT }, { encoding: 'jsonParsed' }]);
+      let usdc = 0;
+      for (const acc of (r.value || [])) usdc += parseFloat(acc.account.data.parsed.info.tokenAmount.uiAmount || 0);
+      usdcHtml = ` · <b>${fmtNum(usdc, 2)} USDC</b>`;
+    } catch { /* token balance opsional */ }
+    el.innerHTML = `Saldo: <b>${fmtNum(sol, 5)} SOL</b>${usdcHtml}`;
+  } catch (e) {
+    el.innerHTML = `<span style="color:var(--warn)">Gagal memuat saldo: ${esc(e.message)}</span>`;
+  }
+}
+
+async function payWithWallet() {
+  const prov = walletState.provider;
+  if (!prov || !payCtx || !walletLibsReady()) return;
+
+  if (payCtx.tokenKey === 'CUSTOM') {
+    renderWallet('Pembayaran in-app mendukung SOL & USDC. Untuk token SPL custom, gunakan QR (scan dari wallet).');
+    return;
+  }
+
+  try {
+    $('#walletMsg').innerHTML = '<div class="alert info">Membangun transaksi…</div>';
+    const payer = walletState.pubkey;
+    const merchant = new solanaWeb3.PublicKey(payCtx.wallet);
+    const refPk = new solanaWeb3.PublicKey(payCtx.reference);
+    const tx = new solanaWeb3.Transaction();
+
+    if (payCtx.tokenKey === 'SOL') {
+      const lamports = BigInt(Math.round(parseFloat(payCtx.rounded) * 1e9));
+      // SystemProgram transfer dengan reference sebagai key tambahan (standar Solana Pay)
+      const data = new Uint8Array(12);
+      new DataView(data.buffer).setUint32(0, 2, true); // instruction index 2 = Transfer
+      new DataView(data.buffer).setBigUint64(4, lamports, true);
+      tx.add(new solanaWeb3.TransactionInstruction({
+        programId: new solanaWeb3.PublicKey('11111111111111111111111111111111'),
+        keys: [
+          { pubkey: payer, isSigner: true, isWritable: true },
+          { pubkey: merchant, isSigner: false, isWritable: true },
+          { pubkey: refPk, isSigner: false, isWritable: false },
+        ],
+        data,
+      }));
+    } else {
+      // SPL (USDC/USDT/JUP/BONK): transfer antar-ATA + instruction memo berisi reference
+      const mint = new solanaWeb3.PublicKey(payCtx.mint);
+      const source = deriveAta(mint, payer);
+      const dest = deriveAta(mint, merchant);
+      const destAcc = await rpcCall(payCtx.rpc, 'getTokenAccountBalance', [dest.toString()]).catch(() => null);
+      if (!destAcc) tx.add(createAtaInstruction(payer, merchant, mint, dest));
+      const units = BigInt(Math.round(parseFloat(payCtx.rounded) * Math.pow(10, payCtx.decimals)));
+      tx.add(splTransferInstruction(source, dest, payer, units));
+      tx.add(new solanaWeb3.TransactionInstruction({
+        programId: new solanaWeb3.PublicKey(MEMO_PROGRAM),
+        keys: [{ pubkey: refPk, isSigner: false, isWritable: false }],
+        data: new Uint8Array(0),
+      }));
+    }
+
+    // cek saldo cukup sebelum mengirim
+    if (payCtx.tokenKey === 'SOL') {
+      const need = BigInt(Math.round(parseFloat(payCtx.rounded) * 1e9)) + 10000n; // + buffer fee
+      const bal = BigInt(await rpcCall(payCtx.rpc, 'getBalance', [payer.toString()]));
+      if (bal < need) throw new Error(`Saldo SOL tidak cukup (butuh ±${fmtNum(Number(need) / 1e9, 5)} SOL, saldo ${fmtNum(Number(bal) / 1e9, 5)} SOL).`);
+    }
+
+    const { blockhash, lastValidBlockHeight } = await rpcCall(payCtx.rpc, 'getLatestBlockhash', []);
+    tx.recentBlockhash = blockhash; tx.feePayer = payer;
+
+    $('#walletMsg').innerHTML = '<div class="alert info">Menunggu persetujuan di wallet…</div>';
+    let sig;
+    if (prov.signAndSendTransaction) {
+      const res = await prov.signAndSendTransaction(tx);
+      sig = res.signature;
+    } else {
+      const signed = await prov.signTransaction(tx);
+      const raw = signed.serialize();
+      sig = await rpcCall(payCtx.rpc, 'sendTransaction', [raw.toString('base64'), { encoding: 'base64' }]);
+    }
+
+    $('#walletMsg').innerHTML = '<div class="alert info">Transaksi terkirim — mengonfirmasi di blockchain…</div>';
+    const ok = await confirmSignature(payCtx.rpc, sig, lastValidBlockHeight);
+    if (!ok) throw new Error('Konfirmasi belum tercapai / transaksi gagal.');
+
+    $('#walletMsg').innerHTML = '<div class="alert ok">✅ Pembayaran terkonfirmasi!</div>';
+    saveProof({ reference: payCtx.reference, signature: sig, blockTime: Math.floor(Date.now() / 1000), item: payCtx.item.name, itemIDR: payCtx.priceIDR, token: payCtx.tokenKey, tokenAmount: payCtx.rounded, tokenPriceIDR: payCtx.tokenPriceIDR, wallet: payCtx.wallet, explorer: `https://solscan.io/tx/${sig}`, via: 'in-app wallet' });
+    location.hash = '#/proofs';
+  } catch (e) {
+    renderWallet('Pembayaran gagal: ' + (e.message || e));
+  }
+}
+
+async function confirmSignature(rpc, sig, lastValidBlockHeight) {
+  for (let i = 0; i < 30; i++) {
+    try {
+      const r = await rpcCall(rpc, 'getSignatureStatuses', [[sig], { searchTransactionHistory: false }]);
+      const st = r.value?.[0];
+      if (st && st.confirmationStatus && st.err === null) return true;
+      if (st && st.err) return false;
+    } catch { /* retry */ }
+    await new Promise(res => setTimeout(res, 2000));
+  }
+  return false;
+}
+
+
 function renderProofs() {
   const proofs = store.proofs.slice().reverse();
   $('#app').innerHTML = `

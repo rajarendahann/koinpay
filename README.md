@@ -26,6 +26,7 @@ Merchant set harga IDR → konversi CoinGecko real-time → QR Solana Pay
 - **Konversi akurat via CoinGecko** — harga IDR dan USD diambil bersamaan; kurs USD→IDR dihitung dari data CoinGecko itu sendiri.
 - **Long-tail token support** — selain SOL/USDC, pelanggan bisa bayar dengan mint SPL apa pun yang terindeks CoinGecko (on-chain price endpoint).
 - **Solana Pay standar** — reference 32-byte unik per transaksi ikut dalam transfer, sehingga verifikasi on-chain presisi (bukan tebak-tebakan transaksi).
+- **Connect Wallet & bayar pakai saldo** — hubungkan Phantom/Solflare langsung di browser; aplikasi menampilkan saldo SOL & USDC dan bisa mengirim pembayaran in-app (SOL native dan SPL transfer antar-ATA, otomatis buat ATA merchant bila belum ada), tanpa scan QR.
 - **Bukti pembayaran otomatis** — receipt on-chain terverifikasi + ekspor JSON, siap untuk rekonsiliasi merchant.
 
 ## Menjalankan
@@ -58,9 +59,9 @@ Key CoinGecko API ada di `public/app.js` (konstanta `CG_KEY`) — ganti dengan k
 
 1. `#/merchant` — set nama toko + wallet, tambah produk (mis. *Kopi Susu Gula Aren — Rp25.000*).
 2. `#/checkout` — pilih produk, pilih token (mis. SOL), klik **Buat QR Solana Pay** → lihat jumlah token hasil konversi CoinGecko.
-3. Scan QR dengan Phantom/Solflare → kirim.
-4. Halaman otomatis mendeteksi pembayaran (RPC polling) → redirect ke `#/proofs`.
-5. Bukti pembayaran muncul dengan signature + link Solscan + unduh JSON.
+4. Scan QR dengan Phantom/Solflare **atau klik Connect Wallet dan bayar pakai saldo** → kirim.
+5. Halaman otomatis mendeteksi pembayaran (RPC polling / konfirmasi signature) → redirect ke `#/proofs`.
+6. Bukti pembayaran muncul dengan signature + link Solscan + unduh JSON.
 
 > **Catatan demo:** bukti pembayaran & data merchant disimpan di `localStorage` browser (demo). Untuk produksi, persist ke backend merchant.
 
